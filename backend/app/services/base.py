@@ -6,6 +6,10 @@ from typing import Any
 from app.store import store
 
 
+class DomainError(Exception):
+    """业务校验失败：路由层把它转成 ok=False 的回执，而不是缺少必填字段。"""
+
+
 class BaseModuleService:
     MODULE = ""
     ENTITY = ""

@@ -15,6 +15,20 @@
       </div>
     </header>
 
+    <div v-if="meta.key === 'review'" class="migration-bar" data-testid="migration-bar">
+      <span class="migration-state" :data-enabled="migration?.review_migration">
+        迁移状态：{{ migration?.review_migration ? '已升版' : '已回滚' }}
+      </span>
+      <span>已绑定预测身份：{{ migration?.已绑定预测身份 ?? '—' }}</span>
+      <span>旧引用待补证：{{ migration?.旧引用待补证 ?? '—' }}</span>
+      <button class="btn" data-testid="migration-toggle" type="button" @click="toggleMigration">
+        {{ migration?.review_migration ? '回滚' : '升版' }}
+      </button>
+      <button class="btn ghost" data-testid="migration-backfill" type="button" @click="runBackfill">
+        回填旧引用
+      </button>
+    </div>
+
     <div class="stat-row">
       <article v-for="item in stats" :key="item.label" class="stat-card">
         <span class="stat-label">{{ item.label }}</span>
@@ -60,6 +74,24 @@
             >
               {{ action }}
             </button>
+            <button
+              v-if="meta.key === 'review'"
+              class="link"
+              type="button"
+              :data-testid="`migration-${row.id}`"
+              @click="openMigration(row)"
+            >
+              迁移联
+            </button>
+            <button
+              v-if="meta.key === 'prediction'"
+              class="link"
+              type="button"
+              :data-testid="`feedback-${row.id}`"
+              @click="openFeedback(row)"
+            >
+              发起纠错
+            </button>
           </td>
         </tr>
         <tr v-if="!rows.length">
@@ -73,14 +105,100 @@
     <div v-if="showCreate" class="modal-backdrop" data-testid="create-modal">
       <form class="modal" @submit.prevent="submitCreate">
         <h3>登记{{ meta.entity }}</h3>
-        <label v-for="field in meta.fields" :key="field" class="create-field">
+        <label v-for="field in formFields" :key="field" class="create-field">
           <span>{{ field }}</span>
           <input v-model="createValues[field]" :data-testid="`create-${field}`" :required="meta.fields.slice(0, 3).includes(field)" />
         </label>
+        <p v-if="meta.key === 'review'" class="modal-hint">
+          旧单按案例编号填「预测编号」；新单可填「预测身份」（预测登记编号）直接绑定具体预测。
+        </p>
         <div class="page-actions">
           <button class="btn" type="button" @click="showCreate = false">取消</button>
           <button class="btn primary" data-testid="submit-create" type="submit" :disabled="creating">
             {{ creating ? '提交中…' : '确认登记' }}
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <div v-if="migrationLink" class="modal-backdrop" data-testid="migration-modal">
+      <div class="modal">
+        <h3>旧复核引用迁移联 #{{ migrationLink.review_id }}</h3>
+        <dl class="link-facts">
+          <dt>原编号（案例编号）</dt><dd>{{ migrationLink.预测编号 || '—' }}</dd>
+          <dt>复核意见</dt><dd>{{ migrationLink.复核意见 || '—' }}</dd>
+          <dt>最终类别</dt><dd>{{ migrationLink.最终类别 || '—' }}</dd>
+          <dt>核对结果</dt><dd>{{ migrationLink.核对结果 }}</dd>
+          <dt>绑定状态</dt><dd>{{ migrationLink.绑定状态 }}</dd>
+          <dt>预测身份</dt><dd>{{ migrationLink.预测身份 || '—' }}</dd>
+          <dt>迁移证据</dt><dd>{{ migrationLink.迁移证据 || '—' }}</dd>
+        </dl>
+        <table class="data-table candidate-table">
+          <thead>
+            <tr><th>登记编号</th><th>模型版本</th><th>预测类别</th><th>置信度</th><th>状态</th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="cand in migrationLink.candidates" :key="cand.id">
+              <td>{{ cand.登记编号 }}</td>
+              <td>{{ cand.模型版本 }}</td>
+              <td>{{ cand.预测类别 }}</td>
+              <td>{{ cand.置信度 }}</td>
+              <td>{{ cand.status }}</td>
+            </tr>
+            <tr v-if="!migrationLink.candidates.length">
+              <td colspan="5" class="empty-state">该案例编号下暂无预测回执</td>
+            </tr>
+          </tbody>
+        </table>
+        <form v-if="!migrationLink.预测身份 && migrationLink.migration_enabled" class="bind-form" @submit.prevent="submitBind">
+          <label class="create-field">
+            <span>绑定预测身份</span>
+            <select v-model="bindIdentity" data-testid="bind-identity">
+              <option value="" disabled>选择候选预测</option>
+              <option v-for="cand in migrationLink.candidates" :key="cand.id" :value="cand.登记编号">
+                {{ cand.登记编号 }}（{{ cand.模型版本 }}）
+              </option>
+            </select>
+          </label>
+          <label class="create-field">
+            <span>迁移证据（同案多预测必填）</span>
+            <input v-model="bindEvidence" data-testid="bind-evidence" placeholder="填写核对依据" />
+          </label>
+          <div class="page-actions">
+            <button class="btn" type="button" @click="migrationLink = null">关闭</button>
+            <button class="btn primary" data-testid="submit-bind" type="submit" :disabled="binding">
+              {{ binding ? '绑定中…' : '补证绑定' }}
+            </button>
+          </div>
+        </form>
+        <p v-if="!migrationLink.预测身份 && !migrationLink.migration_enabled" class="modal-hint">
+          迁移开关已回滚，补证绑定暂不可用；已写入的预测身份仍可查询。
+        </p>
+        <div v-if="migrationLink.预测身份 || !migrationLink.migration_enabled" class="page-actions">
+          <button class="btn" type="button" @click="migrationLink = null">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="feedbackTarget" class="modal-backdrop" data-testid="feedback-modal">
+      <form class="modal" @submit.prevent="submitFeedback">
+        <h3>从预测 {{ feedbackTarget.登记编号 }} 发起纠错</h3>
+        <label class="create-field">
+          <span>错误说明</span>
+          <input v-model="feedbackValues.错误说明" data-testid="feedback-错误说明" required />
+        </label>
+        <label class="create-field">
+          <span>正确类别</span>
+          <input v-model="feedbackValues.正确类别" data-testid="feedback-正确类别" required />
+        </label>
+        <label class="create-field">
+          <span>负责人</span>
+          <input v-model="feedbackValues.负责人" data-testid="feedback-负责人" />
+        </label>
+        <div class="page-actions">
+          <button class="btn" type="button" @click="feedbackTarget = null">取消</button>
+          <button class="btn primary" data-testid="submit-feedback" type="submit" :disabled="sendingFeedback">
+            {{ sendingFeedback ? '提交中…' : '发起纠错' }}
           </button>
         </div>
       </form>
@@ -97,13 +215,19 @@
 import { computed, onMounted, ref } from 'vue'
 
 import {
+  backfillMigration,
+  bindReview,
   createEntry,
   downloadEntries,
+  initiateFeedback,
   listEntries,
+  loadMigrationLink,
+  loadMigrationStatus,
   moduleMeta,
   runAction as applyAction,
+  switchMigration,
 } from '@/api/backend-service'
-import type { EntryRow } from '@/data/types'
+import type { EntryRow, MigrationLink, MigrationStatus } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
 const meta = moduleMeta(props.moduleKey)
@@ -115,6 +239,15 @@ const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+const formFields = meta.fields.filter((field) => !(meta.readonlyFields ?? []).includes(field))
+const migration = ref<MigrationStatus | null>(null)
+const migrationLink = ref<MigrationLink | null>(null)
+const bindIdentity = ref('')
+const bindEvidence = ref('')
+const binding = ref(false)
+const feedbackTarget = ref<EntryRow | null>(null)
+const feedbackValues = ref<Record<string, string>>({ 错误说明: '', 正确类别: '', 负责人: '' })
+const sendingFeedback = ref(false)
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
   { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
@@ -145,7 +278,7 @@ async function exportRows() {
 }
 
 function openCreate() {
-  createValues.value = Object.fromEntries(meta.fields.map((field) => [field, '']))
+  createValues.value = Object.fromEntries(formFields.map((field) => [field, '']))
   errorMessage.value = ''
   showCreate.value = true
 }
@@ -176,6 +309,84 @@ async function runAction(action: string, row: EntryRow) {
   }
 }
 
+async function refreshMigration() {
+  if (meta.key !== 'review') return
+  try {
+    migration.value = await loadMigrationStatus()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '迁移状态读取失败'
+  }
+}
+
+async function toggleMigration() {
+  if (!migration.value) return
+  errorMessage.value = ''
+  const result = await switchMigration(!migration.value.review_migration)
+  if (!result.ok) {
+    errorMessage.value = result.message
+    return
+  }
+  await refreshMigration()
+}
+
+async function runBackfill() {
+  errorMessage.value = ''
+  const result = await backfillMigration()
+  if (!result.ok) {
+    errorMessage.value = result.message
+    return
+  }
+  await Promise.all([refreshMigration(), reload()])
+}
+
+async function openMigration(row: EntryRow) {
+  errorMessage.value = ''
+  bindIdentity.value = ''
+  bindEvidence.value = ''
+  try {
+    migrationLink.value = await loadMigrationLink(Number(row.id))
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '迁移联读取失败'
+  }
+}
+
+async function submitBind() {
+  if (!migrationLink.value) return
+  binding.value = true
+  errorMessage.value = ''
+  try {
+    const result = await bindReview(migrationLink.value.review_id, bindIdentity.value, bindEvidence.value)
+    if (!result.ok) throw new Error(result.message)
+    migrationLink.value = null
+    await Promise.all([refreshMigration(), reload()])
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '补证绑定失败'
+  } finally {
+    binding.value = false
+  }
+}
+
+function openFeedback(row: EntryRow) {
+  feedbackValues.value = { 错误说明: '', 正确类别: '', 负责人: '' }
+  errorMessage.value = ''
+  feedbackTarget.value = row
+}
+
+async function submitFeedback() {
+  if (!feedbackTarget.value) return
+  sendingFeedback.value = true
+  errorMessage.value = ''
+  try {
+    const result = await initiateFeedback(Number(feedbackTarget.value.id), feedbackValues.value)
+    if (!result.ok) throw new Error(result.message)
+    feedbackTarget.value = null
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '发起纠错失败'
+  } finally {
+    sendingFeedback.value = false
+  }
+}
+
 let requestNumber = 0
 async function reload() {
   const current = ++requestNumber
@@ -190,5 +401,8 @@ async function reload() {
   }
 }
 
-onMounted(reload)
+onMounted(() => {
+  void reload()
+  void refreshMigration()
+})
 </script>

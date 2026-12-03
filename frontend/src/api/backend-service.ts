@@ -1,6 +1,6 @@
 import { request } from './client'
 import { moduleMeta } from '@/data/modules'
-import type { ActionResult, EntryRow, OverviewResult, PageResult } from '@/data/types'
+import type { ActionResult, EntryRow, MigrationLink, MigrationStatus, OverviewResult, PageResult } from '@/data/types'
 
 export { moduleMeta }
 
@@ -66,5 +66,53 @@ export async function downloadEntries(
 export async function loadOverview(): Promise<OverviewResult> {
   const response = await request('/api/overview')
   if (!response.ok) throw new Error('运营概览读取失败')
+  return await response.json()
+}
+
+export async function loadMigrationStatus(): Promise<MigrationStatus> {
+  const response = await request('/api/migration/status')
+  if (!response.ok) throw new Error('迁移状态读取失败')
+  return await response.json()
+}
+
+export async function switchMigration(enabled: boolean): Promise<ActionResult> {
+  const response = await request('/api/migration/switch', {
+    method: 'POST',
+    body: JSON.stringify({ enabled }),
+  })
+  return await response.json()
+}
+
+export async function backfillMigration(): Promise<ActionResult> {
+  const response = await request('/api/migration/backfill', { method: 'POST' })
+  return await response.json()
+}
+
+export async function loadMigrationLink(reviewId: number): Promise<MigrationLink> {
+  const response = await request(`/api/review/${reviewId}/migration-link`)
+  if (!response.ok) throw new Error('迁移联读取失败')
+  return await response.json()
+}
+
+export async function bindReview(
+  reviewId: number,
+  identity: string,
+  evidence: string,
+): Promise<ActionResult> {
+  const response = await request(`/api/review/${reviewId}/bind`, {
+    method: 'POST',
+    body: JSON.stringify({ 预测身份: identity, 证据: evidence }),
+  })
+  return await response.json()
+}
+
+export async function initiateFeedback(
+  predictionId: number,
+  values: Record<string, string>,
+): Promise<ActionResult> {
+  const response = await request(`/api/prediction/${predictionId}/feedback`, {
+    method: 'POST',
+    body: JSON.stringify({ values }),
+  })
   return await response.json()
 }

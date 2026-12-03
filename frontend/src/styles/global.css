@@ -201,6 +201,61 @@ h2 {
   outline: 3px solid #ab6e29;
   outline-offset: 3px;
 }
+/* 复核迁移 */
+.migration-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.migration-state[data-enabled="true"] {
+  color: #22714f;
+  font-weight: 600;
+}
+.migration-state[data-enabled="false"] {
+  color: #b42318;
+  font-weight: 600;
+}
+.link-facts {
+  display: grid;
+  grid-template-columns: 8em 1fr;
+  gap: 4px 10px;
+  margin: 0 0 12px;
+  font-size: 13px;
+}
+.link-facts dt {
+  color: var(--muted);
+}
+.link-facts dd {
+  margin: 0;
+}
+.candidate-table {
+  margin-bottom: 12px;
+}
+.bind-form {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.bind-form select {
+  width: 100%;
+  font: inherit;
+  border: 1px solid #9eafa4;
+  border-radius: 6px;
+  padding: 8px;
+  background: #fff;
+}
+.modal-hint {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 0 0 10px;
+}
 @media (max-width: 720px) {
   .app-shell {
     display: block;
